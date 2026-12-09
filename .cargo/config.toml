@@ -1,0 +1,4 @@
+[build]
+# Share one target directory across root workspace (crates/core, crates/cli)
+# and apps/desktop/src-tauri so common crates are never compiled into two target dirs.
+target-dir = "target"

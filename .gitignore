@@ -1,0 +1,11 @@
+/target
+/dist
+apps/desktop/node_modules
+apps/desktop/dist
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/gen/schemas
+*.exe
+*.pdb
+*.tmp.*
+.DS_Store
+snapshot_*.json

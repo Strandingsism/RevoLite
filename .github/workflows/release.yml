@@ -1,0 +1,138 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag label for dry-run packaging (e.g. v0.6.0)"
+        required: false
+        default: "v0.6.0"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  build-windows-release:
+    name: Build Windows x64 Portable + NSIS Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = "${{ inputs.tag }}"
+          }
+          echo "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Release tag: $tag"
+
+      - name: Install frontend dependencies & run tests
+        working-directory: apps/desktop
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm build
+
+      - name: Run Rust workspace unit tests
+        run: cargo test --workspace
+
+      - name: Build CLI release binary (revolite-cli.exe)
+        run: cargo build --release -p revolite-cli --target x86_64-pc-windows-msvc
+
+      - name: Build Desktop GUI & NSIS installer (Tauri v2)
+        working-directory: apps/desktop
+        run: pnpm dlx @tauri-apps/cli@2 build --bundles nsis --target x86_64-pc-windows-msvc
+
+      - name: Package Portable ZIP, NSIS Setup, and SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "release-artifacts"
+          $stageDir = Join-Path $outDir "RevoLite-$tag-win64-portable"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          $guiBin = Join-Path $env:CARGO_TARGET_DIR "x86_64-pc-windows-msvc\release\RevoLite.exe"
+          $cliBin = Join-Path $env:CARGO_TARGET_DIR "x86_64-pc-windows-msvc\release\revolite-cli.exe"
+          if (-not (Test-Path $guiBin)) { throw "Missing GUI binary: $guiBin" }
+          if (-not (Test-Path $cliBin)) { throw "Missing CLI binary: $cliBin" }
+
+          Copy-Item $guiBin (Join-Path $stageDir "RevoLite.exe")
+          Copy-Item $cliBin (Join-Path $stageDir "revolite-cli.exe")
+          Copy-Item "LICENSE" (Join-Path $stageDir "LICENSE")
+          Copy-Item "README.md" (Join-Path $stageDir "README.md")
+          Copy-Item "CHANGELOG.md" (Join-Path $stageDir "CHANGELOG.md")
+
+          $zipPath = Join-Path $outDir "RevoLite-$tag-win64-portable.zip"
+          Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
+          Remove-Item -Recurse -Force $stageDir
+
+          $nsisDir = Join-Path $env:CARGO_TARGET_DIR "x86_64-pc-windows-msvc\release\bundle\nsis"
+          $nsisSrc = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $nsisSrc) { throw "NSIS installer not found in $nsisDir" }
+          $nsisDst = Join-Path $outDir "RevoLite-$tag-win64-setup.exe"
+          Copy-Item $nsisSrc.FullName $nsisDst
+
+          $checksumLines = @()
+          foreach ($f in @($zipPath, $nsisDst)) {
+            $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $f
+            $checksumLines += "$hash  $name"
+          }
+          $checksumPath = Join-Path $outDir "SHA256SUMS.txt"
+          Set-Content -Path $checksumPath -Value $checksumLines -Encoding ascii
+          Get-Content $checksumPath
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RevoLite-${{ steps.meta.outputs.tag }}-win64
+          path: release-artifacts/*
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/RevoLite-${{ steps.meta.outputs.tag }}-win64-portable.zip
+            release-artifacts/RevoLite-${{ steps.meta.outputs.tag }}-win64-setup.exe
+            release-artifacts/SHA256SUMS.txt
+          body: |
+            ## RevoLite ${{ steps.meta.outputs.tag }}
+
+            ### 下载说明
+            - **绿色便携包（推荐）**：`RevoLite-${{ steps.meta.outputs.tag }}-win64-portable.zip`（含单文件桌面程序 `RevoLite.exe` 与命令行工具 `revolite-cli.exe`，解压即用）
+            - **NSIS 安装包**：`RevoLite-${{ steps.meta.outputs.tag }}-win64-setup.exe`（标准 Windows 安装向导与卸载入口）
+            - **校验文件**：`SHA256SUMS.txt`
+
+            ### 使用前必读
+            - 本程序需要 **管理员权限 (UAC)** 访问 `\\.\ACPIDriver` 与 UEFI NVRAM，未进行商业代码签名，首次运行可能触发 Windows SmartScreen 提示，请核对 `SHA256SUMS.txt` 后放行。
+            - 写入 EC/NVRAM 前请通过程序底部按钮一键停用官方控制中心（`GCUBridge`），内核驱动 `UWACPIDriver` 始终保留且受保护。
+            - 当前实机验证机型：**机械革命 耀世 16 Ultra (`YAOSHI Series-XxAF55xx`, RTX 5070 Ti)**；其他同方 RTX 50 系机型默认走硬件准入保护。
