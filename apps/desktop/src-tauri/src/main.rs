@@ -66,10 +66,11 @@ mod windows_app {
     };
     use revolite_core::win32::{
         hide_overlay_window, query_user_idle_ms, request_graceful_reboot, send_system_notification,
-        show_overlay_no_activate, AcpiEcBus, HardwareHotkeyEvent, Win32AutostartManager,
-        Win32ColorGamutManager, Win32CpuTelemetry, Win32DisplayManager, Win32GpuTelemetry,
-        Win32HidLightingTransport, Win32IdentityReader, Win32NvramReader, Win32OemController,
-        Win32ProcessScanner, Win32ServiceInspector, WmiHotkeyWatcher, WmiMulongTransport,
+        show_overlay_no_activate, wait_for_desktop_shell_ready, AcpiEcBus, HardwareHotkeyEvent,
+        Win32AutostartManager, Win32ColorGamutManager, Win32CpuTelemetry, Win32DisplayManager,
+        Win32GpuTelemetry, Win32HidLightingTransport, Win32IdentityReader, Win32NvramReader,
+        Win32OemController, Win32ProcessScanner, Win32ServiceInspector, WmiHotkeyWatcher,
+        WmiMulongTransport,
     };
     use serde::Serialize;
     use tauri::image::Image;
@@ -1714,8 +1715,43 @@ mod windows_app {
         position_main_window(&state.backend, &window);
     }
 
+    fn append_startup_error(context: &str, detail: &str) {
+        use std::io::Write;
+        let dir = resolve_data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("startup_error.log");
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let args: Vec<String> = std::env::args().collect();
+            let _ = writeln!(f, "[unix={ts}] [{context}] args={args:?} :: {detail}");
+        }
+    }
+
     pub fn run() {
+        std::panic::set_hook(Box::new(|info| {
+            let loc = info
+                .location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                .unwrap_or_else(|| "unknown".to_string());
+            append_startup_error("panic", &format!("{loc} | {info}"));
+        }));
+
         let start_minimized = std::env::args().any(|a| a == "--minimized");
+        if start_minimized {
+            // Task Scheduler LogonTrigger can fire before Explorer/DWM/WebView2 finish
+            // initializing at Windows logon. Wait for Shell_TrayWnd and give the desktop
+            // session a brief settle window so WebView2 startup does not panic.
+            let _ = wait_for_desktop_shell_ready(Duration::from_secs(30));
+            thread::sleep(Duration::from_secs(2));
+        }
+
         let backend = Arc::new(Backend::new());
         let setup_backend = Arc::clone(&backend);
 
@@ -2137,6 +2173,9 @@ mod windows_app {
                 Ok(())
             })
             .run(tauri::generate_context!())
-            .expect("error running RevoLite desktop application");
+            .unwrap_or_else(|err| {
+                append_startup_error("tauri_run", &err.to_string());
+                std::process::exit(1);
+            });
     }
 }

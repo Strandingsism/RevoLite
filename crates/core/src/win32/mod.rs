@@ -33,5 +33,5 @@ pub use nvml::Win32GpuTelemetry;
 pub use nvram::{request_graceful_reboot, Win32NvramReader};
 pub use oem_control::Win32OemController;
 pub use oem_probe::{Win32ProcessScanner, Win32ServiceInspector};
-pub use overlay::{hide_overlay_window, show_overlay_no_activate};
+pub use overlay::{hide_overlay_window, show_overlay_no_activate, wait_for_desktop_shell_ready};
 pub use wmi_mulong::WmiMulongTransport;
