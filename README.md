@@ -5,7 +5,7 @@
   <p><strong>轻量、开源的同方 RTX 50 系 / 机械革命笔记本硬件控制中心</strong></p>
 
   <p>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v0.6.1-0284c7?style=flat-square" alt="Release v0.6.1" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v0.6.2-0284c7?style=flat-square" alt="Release v0.6.2" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-334155?style=flat-square" alt="Windows 11 x64" />
     <img src="https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2%20%2B%20React-0f172a?style=flat-square" alt="Rust + Tauri v2 + React" />
@@ -58,13 +58,13 @@ RevoLite 是一款基于 Rust + Tauri v2 编写的轻量级托盘硬件控制工
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/Strandingsism/RevoLite/releases) 页面下载 `v0.6.1`：
+前往 [GitHub Releases](https://github.com/Strandingsism/RevoLite/releases) 页面下载 `v0.6.2`：
 
-- **绿色便携包（推荐）**：`RevoLite-v0.6.1-win64-portable.zip` — 包含单文件桌面程序 `RevoLite.exe` 与 CLI 工具 `revolite-cli.exe`，解压即用，零安装残留。
-- **安装向导版（NSIS）**：`RevoLite-v0.6.1-win64-setup.exe` — 标准 Windows 安装程序，支持开始菜单快捷方式与控制面板卸载。
+- **绿色便携包（推荐）**：`RevoLite-v0.6.2-win64-portable.zip` — 包含单文件桌面程序 `RevoLite.exe` 与 CLI 工具 `revolite-cli.exe`，解压即用，零安装残留。
+- **安装向导版（NSIS）**：`RevoLite-v0.6.2-win64-setup.exe` — 标准 Windows 安装程序，支持开始菜单快捷方式与控制面板卸载。
 - **校验文件**：`SHA256SUMS.txt` — 下载后可用 PowerShell 校验：
   ```powershell
-  Get-FileHash .\RevoLite-v0.6.1-win64-portable.zip -Algorithm SHA256
+  Get-FileHash .\RevoLite-v0.6.2-win64-portable.zip -Algorithm SHA256
   ```
 
 ### 使用前注意事项
@@ -131,7 +131,7 @@ pnpm dlx @tauri-apps/cli@2 build --bundles nsis --target x86_64-pc-windows-msvc
 ./scripts/build-desktop.sh --release
 
 # 一键构建 GUI + CLI 并输出便携包与 SHA256SUMS.txt 到 dist/release/
-./scripts/package-release.sh v0.6.1
+./scripts/package-release.sh v0.6.2
 ```
 
 ## 架构概览

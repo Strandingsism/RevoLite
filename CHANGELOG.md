@@ -2,6 +2,11 @@
 
 All notable changes to **RevoLite** are documented in this file.
 
+## [0.6.2] - 2026-12-11
+
+### Fixed
+- **Smoother Custom Fan Curve Control**: Aligned the EC fan ramp rate register (`0x0787`) to the verified factory smoothing baseline (`0x85`, 500ms per 0.5% step instead of overly aggressive `0x81`) and widened `RamFan1p5` step-down hysteresis (`DownT`: `10°C` at `≤65°C`, `8°C` at `70–85°C`, `5°C` at `≥90°C`), eliminating audible fan hunting during brief CPU temperature bursts without adding extra UI clutter.
+
 ## [0.6.1] - 2026-12-11
 
 ### Added
