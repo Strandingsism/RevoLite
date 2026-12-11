@@ -8,7 +8,7 @@
 //! - RTX 5070 Ti Wide cTGP (`0x0743..=0x0746`): 3-register envelope + `0x0745 = 0xFF` handshake;
 //!   NEVER writes mirror registers `0x07C4 / 0x07D4 / 0x07D5`.
 //! - 16-point `RamFan1p5` table (`0x0F00..=0x0F5F`): 8-point G-Helper curve linearly interpolated
-//!   to 16 steps (`30..=100°C`), anti-hunting hysteresis (`8°C` <= 55°C, `5°C` > 55°C),
+//!   to 16 steps (`30..=100°C`), anti-hunting hysteresis (`10°C` <= 65°C, `8°C` 70..=85°C, `5°C` >= 90°C),
 //!   monotonic non-decreasing duty (`0..=200` = `0..=100%`), high-temp floor (`90°C >= 60%`,
 //!   `100°C >= 80%`), `Step 0 = 0x00`, `0x0F5F >= 0xA0`, pre-latch/post-latch on `0x07C6`.
 
@@ -127,6 +127,13 @@ pub struct FanCurvePoint {
     /// Fan duty percentage (`0..=100`).
     pub duty_pct: u8,
 }
+
+/// Verified factory EC fan ramp smoothing rate written to `ADDR_FAN_RAMP_RATE (0x0787)`.
+///
+/// Bit 7 enables the EC hardware slew-rate filter; bits `[6:0]` set the step interval
+/// in units of `100ms` per `0.5%` duty change (`0x85` = 500ms/0.5% ≈ 1.0%/s, matching
+/// MECHREVO YAOSHI 16 Ultra `baseline.json` to filter transient temperature spikes smoothly).
+pub const FACTORY_SMOOTH_FAN_RAMP_RATE: u8 = 0x85;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomProfileConfig {
@@ -425,8 +432,15 @@ pub fn build_ramfan1p5_table(
     for i in 1..16 {
         let t = (30 + (i - 1) * 5) as u8; // 30, 35, ..., 100°C
         upt[i] = t;
-        // Anti-hunting hysteresis: 8°C at <=55°C idle band, 5°C above 55°C.
-        let hyst = if t <= 55 { 8 } else { 5 };
+        // Anti-hunting hysteresis widened across Core Ultra's frequent 50-85°C burst band:
+        // 10°C at <=65°C, 8°C at 70..=85°C, 5°C at >=90°C (strictly monotonic & < UpT).
+        let hyst = if t <= 65 {
+            10
+        } else if t <= 85 {
+            8
+        } else {
+            5
+        };
         downt[i] = t.saturating_sub(hyst).max(downt[i - 1]);
     }
 
@@ -463,7 +477,7 @@ pub fn build_ramfan1p5_table(
 ///    and clear `0x045B`.
 /// 3. Write CPU `PL1 / PL2 / auto-PL4 / Intel TCC` (`0x0783..=0x0786`).
 /// 4. Write RTX 5070 Ti Wide cTGP 3-register envelope (`0x0743`, `0x0744`, `0x0746`) + `0x0745 = 0xFF`.
-/// 5. Write fast safe fan ramp rate (`0x0787 = 0x81`, never `0x00`) and pulse `0x0767 = 0x20`
+/// 5. Write factory smooth fan ramp rate (`0x0787 = 0x85`, never `0x00`) and pulse `0x0767 = 0x20`
 ///    (preserving bit 4 USB always-on charge).
 /// 6. If `fan_boost_active` is false:
 ///    - If `custom_fan_curve_enabled`: assert `0x07C5` bit 7, pre-latch `0x07C6` (`0x04 -> 0x00`),
@@ -614,12 +628,14 @@ pub fn build_custom_profile_plan_for_tjmax(
         format!("set GPU Dynamic Boost = {db_watts}W"),
     ));
 
-    // 5. Fan ramp smoothing & trigger latch (preserving bit 4 USB charging!)
+    // 5. Factory smooth fan ramp rate & trigger latch (preserving bit 4 USB charging!)
     ops.push(EcWriteOp::new(
         ec::ADDR_FAN_RAMP_RATE,
         0xFF,
-        0x81,
-        "set safe responsive fan ramp rate 0x81 (100ms/step; never 0x00)",
+        FACTORY_SMOOTH_FAN_RAMP_RATE,
+        format!(
+            "set factory smooth EC fan ramp rate 0x{FACTORY_SMOOTH_FAN_RAMP_RATE:02X} (never 0x00)"
+        ),
     ));
     ops.push(EcWriteOp::pulse(
         ec::ADDR_TRIGGER_BYTE,

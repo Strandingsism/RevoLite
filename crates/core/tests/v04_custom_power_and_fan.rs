@@ -164,13 +164,19 @@ fn sanitize_enforces_pl_invariants_tcc_encoding_and_high_temp_fan_floor() {
     assert_eq!(table.cpu_duty[0], 0);
     assert_eq!(table.gpu_duty[0], 0);
     assert!(table.table_ctrl >= 0xA0);
-    // Verify hysteresis: UpT[i] - DownT[i] == 8 for <=55C, 5 for >55C
+    // Verify widened anti-hunting hysteresis: 10°C for <=65C, 8°C for 70..=85C, 5°C for >=90C
     assert_eq!(table.cpu_upt[1], 30);
-    assert_eq!(table.cpu_downt[1], 22);
-    assert_eq!(table.cpu_upt[6], 55);
-    assert_eq!(table.cpu_downt[6], 47);
-    assert_eq!(table.cpu_upt[7], 60);
-    assert_eq!(table.cpu_downt[7], 55);
+    assert_eq!(table.cpu_downt[1], 20);
+    assert_eq!(table.cpu_upt[8], 65);
+    assert_eq!(table.cpu_downt[8], 55);
+    assert_eq!(table.cpu_upt[9], 70);
+    assert_eq!(table.cpu_downt[9], 62);
+    assert_eq!(table.cpu_upt[13], 90);
+    assert_eq!(table.cpu_downt[13], 85);
+    for i in 1..16 {
+        assert!(table.cpu_downt[i] < table.cpu_upt[i]);
+        assert!(table.cpu_downt[i] >= table.cpu_downt[i - 1]);
+    }
 }
 
 #[test]
@@ -230,7 +236,7 @@ fn l2_custom_profile_applies_atomically_and_exits_cleanly_on_standard_mode_and_r
     assert_eq!(ec_bus.get_reg(ec::ADDR_TGP_OFFSET), 35); // 100 - 65
     assert_eq!(ec_bus.get_reg(ec::ADDR_DB_FLAG1), 0xFF);
     assert_eq!(ec_bus.get_reg(ec::ADDR_DB_WATTS1), 20);
-    assert_eq!(ec_bus.get_reg(ec::ADDR_FAN_RAMP_RATE), 0x81);
+    assert_eq!(ec_bus.get_reg(ec::ADDR_FAN_RAMP_RATE), 0x85);
     assert_eq!(
         ec_bus.get_reg(ec::ADDR_AC_RECOVERY),
         mask::QKEY_WHITE_AC_RECOVERY_BIT | mask::AC_RECOVERY_BIT
