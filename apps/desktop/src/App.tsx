@@ -20,6 +20,7 @@ import {
   RocketIcon,
   SettingsIcon,
   SlidersIcon,
+  SunIcon,
   SunMoonIcon,
   WindBoltIcon,
 } from "./icons";
@@ -312,6 +313,11 @@ export function App({ api = tauriApi, pollIntervalMs = 1500 }: AppProps) {
   const [colorPickerZone, setColorPickerZone] = useState<
     "keyboard" | "lightbar" | "logo" | null
   >(null);
+  const [brightnessDraft, setBrightnessDraft] = useState<number | null>(null);
+  const brightnessPendingRef = useRef<number | null>(null);
+  const brightnessInFlightRef = useRef(false);
+  const brightnessTimerRef = useRef<number | null>(null);
+  const brightnessSettleRef = useRef<number | null>(null);
   const lightingSeqRef = useRef<Record<string, number>>({});
 
   const officialActive = isOfficialRunning(snap);
@@ -550,6 +556,86 @@ export function App({ api = tauriApi, pollIntervalMs = 1500 }: AppProps) {
       setBusy(false);
     }
   };
+
+  const sendBrightnessNow = useCallback(
+    async (level: number) => {
+      if (!api.setDisplayBrightness) return;
+      if (brightnessInFlightRef.current) {
+        brightnessPendingRef.current = level;
+        return;
+      }
+      brightnessInFlightRef.current = true;
+      let target: number | null = level;
+      try {
+        while (target !== null) {
+          const cur = target;
+          brightnessPendingRef.current = null;
+          const updated = await api.setDisplayBrightness(cur);
+          setSnap((prev) =>
+            prev ? { ...prev, brightness: updated } : prev
+          );
+          target = brightnessPendingRef.current;
+        }
+      } catch (err) {
+        setToast({ text: `调节屏幕亮度失败: ${String(err)}`, error: true });
+      } finally {
+        brightnessInFlightRef.current = false;
+      }
+    },
+    [api]
+  );
+
+  const handleBrightnessChange = (rawVal: number) => {
+    const val = Math.min(100, Math.max(0, Math.round(rawVal)));
+    setBrightnessDraft(val);
+    if (brightnessSettleRef.current !== null) {
+      window.clearTimeout(brightnessSettleRef.current);
+      brightnessSettleRef.current = null;
+    }
+    if (brightnessTimerRef.current === null) {
+      void sendBrightnessNow(val);
+      brightnessTimerRef.current = window.setTimeout(() => {
+        brightnessTimerRef.current = null;
+        if (brightnessPendingRef.current !== null) {
+          const next = brightnessPendingRef.current;
+          brightnessPendingRef.current = null;
+          void sendBrightnessNow(next);
+        }
+      }, 45);
+    } else {
+      brightnessPendingRef.current = val;
+    }
+  };
+
+  const flushBrightness = () => {
+    if (brightnessTimerRef.current !== null) {
+      window.clearTimeout(brightnessTimerRef.current);
+      brightnessTimerRef.current = null;
+    }
+    if (brightnessPendingRef.current !== null) {
+      const next = brightnessPendingRef.current;
+      brightnessPendingRef.current = null;
+      void sendBrightnessNow(next);
+    }
+    if (brightnessSettleRef.current !== null) {
+      window.clearTimeout(brightnessSettleRef.current);
+    }
+    brightnessSettleRef.current = window.setTimeout(() => {
+      brightnessSettleRef.current = null;
+      setBrightnessDraft(null);
+    }, 450);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (brightnessTimerRef.current !== null) {
+        window.clearTimeout(brightnessTimerRef.current);
+      }
+      if (brightnessSettleRef.current !== null) {
+        window.clearTimeout(brightnessSettleRef.current);
+      }
+    };
+  }, []);
 
   const handleConfirmMuxSwitch = async () => {
     if (!pendingMuxTarget) return;
@@ -1099,6 +1185,35 @@ export function App({ api = tauriApi, pollIntervalMs = 1500 }: AppProps) {
                 </button>
               </div>
             </section>
+
+            {/* Row 4a: Internal Display Brightness (right above Refresh Rate) */}
+            {snap?.brightness?.supported && (
+              <section className="section" aria-label="屏幕亮度">
+                <div className="brightness-row" data-testid="brightness-row">
+                  <span className="section-title brightness-title">
+                    <SunIcon />
+                    屏幕亮度
+                  </span>
+                  <input
+                    type="range"
+                    className="slider-input brightness-slider"
+                    aria-label="屏幕亮度"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={brightnessDraft ?? snap.brightness.level}
+                    onChange={(e) =>
+                      handleBrightnessChange(Number(e.target.value))
+                    }
+                    onPointerUp={flushBrightness}
+                    onKeyUp={flushBrightness}
+                  />
+                  <span className="section-meta brightness-value">
+                    {brightnessDraft ?? snap.brightness.level}%
+                  </span>
+                </div>
+              </section>
+            )}
 
             {/* Row 4: Pure Win32 Display Refresh Rate */}
             <section className="section" aria-label="屏幕刷新率">

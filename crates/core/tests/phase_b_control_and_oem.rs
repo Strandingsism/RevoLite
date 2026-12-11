@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 use revolite_core::config::load_json_optional;
 use revolite_core::control::{
-    apply_fan_boost, apply_performance_mode, apply_reset, PerformanceMode, TurboSubmode,
+    apply_ap_exist, apply_fan_boost, apply_performance_mode, apply_reset, PerformanceMode,
+    TurboSubmode,
 };
 use revolite_core::error::{RevoError, SafetyViolation};
 use revolite_core::fakes::{
@@ -294,6 +295,37 @@ fn reset_recovers_custom_and_fan_boost_back_to_clean_balance() {
     assert_eq!(ec_bus.get_reg(ec::ADDR_CAMERA_CUTOFF), 0x88);
     assert_eq!(ec_bus.get_reg(ec::ADDR_FAN_BOOST_CLAMP), 0x00); // Balance + FanBoost OFF!
     assert_eq!(ec_bus.get_reg(ec::ADDR_MODE_INDEX), 0x61); // Balance + Logo 0x60 + bit 0 preserved!
+}
+
+#[test]
+fn apply_ap_exist_toggles_only_bit0_and_respects_competing_controller() {
+    let ec_bus = FakeEcBus::mechrevo_yaoshi_xxaf55();
+    ec_bus.set_reg(ec::ADDR_AP_OEM_BYTE, 0x80); // Cold boot: APExist=0, bit 7 preserved
+    let wmi = FakeWmiTransport::mechrevo_50_series();
+    let procs = FakeProcessScanner::clean();
+    let svcs = FakeServiceInspector::clean_mechrevo();
+    let probe = admitted_probe_from(&ec_bus, &wmi);
+    let ctrl = SafeEcController::new(&ec_bus, &wmi, &procs, &svcs);
+
+    apply_ap_exist(&ctrl, &probe, WriteGuardPolicy::default(), false, true).unwrap();
+    assert_eq!(ec_bus.get_reg(ec::ADDR_AP_OEM_BYTE), 0x81);
+
+    apply_ap_exist(&ctrl, &probe, WriteGuardPolicy::default(), false, false).unwrap();
+    assert_eq!(ec_bus.get_reg(ec::ADDR_AP_OEM_BYTE), 0x80);
+
+    // Must refuse to touch APExist when OEM controller is active.
+    let mut busy_svcs = FakeServiceInspector::clean_mechrevo();
+    busy_svcs.services.get_mut("GCUBridge").unwrap().state = ServiceRunState::Running;
+    let blocked_ctrl = SafeEcController::new(&ec_bus, &wmi, &procs, &busy_svcs);
+    assert!(apply_ap_exist(
+        &blocked_ctrl,
+        &probe,
+        WriteGuardPolicy::default(),
+        false,
+        true
+    )
+    .is_err());
+    assert_eq!(ec_bus.get_reg(ec::ADDR_AP_OEM_BYTE), 0x80);
 }
 
 // =========================================================================

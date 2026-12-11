@@ -110,6 +110,11 @@ export interface DisplayInfo {
   supported_hz: number[];
 }
 
+export interface DisplayBrightness {
+  supported: boolean;
+  level: number;
+}
+
 export type ColorGamutId = "default" | "srgb" | "dci_p3" | "adobe_rgb";
 
 export interface ColorGamutOption {
@@ -243,6 +248,7 @@ export interface DashboardSnapshot {
   status: SystemStatusReport;
   oem: OemStatusReport;
   display: DisplayInfo | null;
+  brightness?: DisplayBrightness | null;
   color_gamut: ColorGamutState | null;
   autostart: AutostartStatus;
   toggles: HardwareToggleState | null;

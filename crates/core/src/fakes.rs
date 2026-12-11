@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use crate::autostart::{AutostartStatus, AUTOSTART_TASK_NAME};
 use crate::color_gamut::{ColorGamutId, ColorGamutOption, ColorGamutState};
-use crate::display::DisplayInfo;
+use crate::display::{DisplayBrightness, DisplayInfo};
 use crate::error::{Result, RevoError};
 use crate::lighting::{LightingHardwareCapabilities, LogoBackendKind};
 use crate::oem_takeover::ensure_not_protected_driver;
@@ -14,11 +14,12 @@ use crate::spec::{
     OEM_MAGIC_VAR_NAME, SUBMODE_SUPPORT_MARKER,
 };
 use crate::traits::{
-    AutostartManager, ColorGamutManager, CpuSample, CpuTelemetryReader, DisplayManager, EcBus,
-    GpuSample, GpuStatus, GpuTelemetryReader, HidFeatureStep, HidLightingTransport, NvramOemMagic,
-    NvramReader, NvramStore, OemSystemController, OsPowerStatus, ProcessInfo, ProcessScanner,
-    ScheduledTaskInfo, ServiceInspector, ServiceRunState, ServiceStartMode, ServiceStatusInfo,
-    SystemIdentity, SystemIdentityReader, WmiTransport,
+    AutostartManager, BrightnessManager, ColorGamutManager, CpuSample, CpuTelemetryReader,
+    DisplayManager, EcBus, GpuSample, GpuStatus, GpuTelemetryReader, HidFeatureStep,
+    HidLightingTransport, NvramOemMagic, NvramReader, NvramStore, OemSystemController,
+    OsPowerStatus, ProcessInfo, ProcessScanner, ScheduledTaskInfo, ServiceInspector,
+    ServiceRunState, ServiceStartMode, ServiceStatusInfo, SystemIdentity, SystemIdentityReader,
+    WmiTransport,
 };
 
 #[derive(Debug, Default)]
@@ -583,6 +584,40 @@ impl DisplayManager for FakeDisplayManager {
         let mut info = self.info.lock().unwrap();
         info.current_hz = target_hz;
         self.set_log.lock().unwrap().push(target_hz);
+        Ok(())
+    }
+}
+
+pub struct FakeBrightnessManager {
+    state: Mutex<DisplayBrightness>,
+    log: Mutex<Vec<u8>>,
+}
+
+impl FakeBrightnessManager {
+    pub fn supported(initial_level: u8) -> Self {
+        Self {
+            state: Mutex::new(DisplayBrightness {
+                supported: true,
+                level: initial_level.min(100),
+            }),
+            log: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn set_log(&self) -> Vec<u8> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+impl BrightnessManager for FakeBrightnessManager {
+    fn query_brightness(&self) -> Result<DisplayBrightness> {
+        Ok(self.state.lock().unwrap().clone())
+    }
+
+    fn set_brightness(&self, level: u8) -> Result<()> {
+        let clamped = level.min(100);
+        self.state.lock().unwrap().level = clamped;
+        self.log.lock().unwrap().push(clamped);
         Ok(())
     }
 }

@@ -8,11 +8,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use revolite_core::autostart::{set_autostart, validate_autostart_exe, AUTOSTART_TASK_NAME};
-use revolite_core::display::apply_refresh_rate;
+use revolite_core::display::{apply_display_brightness, apply_refresh_rate};
 use revolite_core::error::{RevoError, SafetyViolation};
-use revolite_core::fakes::{FakeAutostartManager, FakeDisplayManager, FakeEcBus, FakeTelemetry};
+use revolite_core::fakes::{
+    FakeAutostartManager, FakeBrightnessManager, FakeDisplayManager, FakeEcBus, FakeTelemetry,
+};
 use revolite_core::spec::ec;
 use revolite_core::telemetry::{collect_system_status, decode_pdh_kelvin_temp, sanitize_cpu_temp};
+use revolite_core::traits::BrightnessManager;
 use revolite_core::tray_state::{compute_tray_popup_position, TrayPopupState, TrayToggleAction};
 
 #[test]
@@ -138,4 +141,19 @@ fn tray_popup_position_anchors_bottom_right_and_clamps_within_work_area() {
     // Small/scaled screen clamps cleanly inside work area
     let (cx, cy) = compute_tray_popup_position(100, 50, 380, 400, 420, 480, 12);
     assert_eq!((cx, cy), (100, 50));
+}
+
+#[test]
+fn display_brightness_queries_clamps_and_applies_cleanly() {
+    let mgr = FakeBrightnessManager::supported(65);
+    assert_eq!(mgr.query_brightness().unwrap().level, 65);
+
+    let updated = apply_display_brightness(&mgr, 40).unwrap();
+    assert!(updated.supported);
+    assert_eq!(updated.level, 40);
+
+    // Out-of-range values clamp safely at 100.
+    let clamped = apply_display_brightness(&mgr, 180).unwrap();
+    assert_eq!(clamped.level, 100);
+    assert_eq!(mgr.set_log(), vec![40, 100]);
 }

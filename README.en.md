@@ -5,7 +5,7 @@
   <p><strong>Lightweight, open-source hardware control center for TongFang RTX 50-series &amp; MECHREVO laptops</strong></p>
 
   <p>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v0.6.0-0284c7?style=flat-square" alt="Release v0.6.0" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v0.6.1-0284c7?style=flat-square" alt="Release v0.6.1" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-334155?style=flat-square" alt="Windows 11 x64" />
     <img src="https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2%20%2B%20React-0f172a?style=flat-square" alt="Rust + Tauri v2 + React" />
@@ -26,7 +26,7 @@ RevoLite is a lightweight Windows tray utility built with Rust + Tauri v2 + Reac
 - **Fan Boost & 4-Slot Custom Tuning**: One-click Fan Boost and default reset, 4 independent custom profiles with CPU PL1/PL2/PL4, native TjMax/TCC clamping, GPU cTGP / Dynamic Boost, and an interactive 5-point CPU/GPU fan curve editor (`RamFan1p5` 16-point interpolation with high-temp floor protection).
 - **Guarded UEFI GPU MUX Switch**: Standard Hybrid, Discrete Direct, and iGPU Only via `OemMagicDoor` + `OemMagicVariable` with pre-write NVRAM backup and post-write readback verification.
 - **3-Zone RGB Lighting**: Per-key keyboard (`ITE 048D:600B`), front lightbar (`ITE 048D:7001`), and A-lid shield logo (EC Shield / HID), with battery auto-dim and input-inactivity auto-off (`GetLastInputInfo`, zero global hooks).
-- **Display & Power Automation**: Refresh rate switching (60Hz / native panel max), Windows 11 factory ICC color gamut switching (Native / sRGB / DCI-P3 / AdobeRGB via `mscms.dll` MHC2 + WCS), AC/Battery profile automation (with Type-C PD Turbo cap), and Win-key lock / off-state USB charging / AC power-loss boot toggles.
+- **Display & Power Automation**: Internal screen brightness slider (`WmiMonitorBrightness`, Hybrid & dGPU MUX compatible), refresh rate switching (60Hz / native panel max), Windows 11 factory ICC color gamut switching (Native / sRGB / DCI-P3 / AdobeRGB via `mscms.dll` MHC2 + WCS), AC/Battery profile automation (with Type-C PD Turbo cap), and Win-key lock / off-state USB charging / AC power-loss boot toggles.
 - **Low Overhead & Safe Write Guards**: Zero background polling when hidden in tray (D3Cold friendly), titlebar Pin toggle (stays open on focus loss for monitoring or screenshots), non-activating click-through bottom OSD (`SetWindowPos SWP_NOACTIVATE`), strict EC register/bitmask allowlist with atomic RMW + readback rollback, and one-click OEM `GCUBridge` takeover/restore (kernel driver `UWACPIDriver` is permanently protected).
 
 ## Screenshots
@@ -54,10 +54,10 @@ To request support for another TongFang RTX 50-series model, run the read-only p
 
 ## Download & Installation
 
-Grab the latest release (`v0.6.0`) from [GitHub Releases](https://github.com/Strandingsism/RevoLite/releases):
+Grab the latest release (`v0.6.1`) from [GitHub Releases](https://github.com/Strandingsism/RevoLite/releases):
 
-- **Portable ZIP (Recommended)**: `RevoLite-v0.6.0-win64-portable.zip` (contains standalone `RevoLite.exe` + CLI `revolite-cli.exe`).
-- **NSIS Installer**: `RevoLite-v0.6.0-win64-setup.exe`.
+- **Portable ZIP (Recommended)**: `RevoLite-v0.6.1-win64-portable.zip` (contains standalone `RevoLite.exe` + CLI `revolite-cli.exe`).
+- **NSIS Installer**: `RevoLite-v0.6.1-win64-setup.exe`.
 - **Checksums**: Verify downloads against `SHA256SUMS.txt`.
 
 ### Notes Before Running
@@ -76,7 +76,7 @@ cd apps\desktop && pnpm dlx @tauri-apps/cli@2 build --bundles nsis --target x86_
 
 ### WSL2 Cross-Compile (Portable Archive)
 ```bash
-./scripts/package-release.sh v0.6.0
+./scripts/package-release.sh v0.6.1
 ```
 
 ## Disclaimer & License

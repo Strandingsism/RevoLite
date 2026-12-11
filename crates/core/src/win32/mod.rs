@@ -1,6 +1,7 @@
 pub mod acpi_ec;
 pub mod audit;
 pub mod autostart;
+pub mod brightness;
 pub mod color_gamut;
 pub mod cpu;
 pub mod display;
@@ -21,6 +22,7 @@ pub use audit::{
     enumerate_ite_hid_devices, enumerate_item_support_registry, watch_hardware_events_readonly,
 };
 pub use autostart::Win32AutostartManager;
+pub use brightness::Win32BrightnessManager;
 pub use color_gamut::Win32ColorGamutManager;
 pub use cpu::Win32CpuTelemetry;
 pub use display::Win32DisplayManager;

@@ -184,6 +184,12 @@ pub trait DisplayManager: Send + Sync {
     fn set_primary_refresh_rate(&self, target_hz: u32) -> Result<()>;
 }
 
+/// Pure OS internal panel backlight brightness query/set interface (`root\WMI`).
+pub trait BrightnessManager: Send + Sync {
+    fn query_brightness(&self) -> Result<crate::display::DisplayBrightness>;
+    fn set_brightness(&self, level: u8) -> Result<()>;
+}
+
 /// Pure OS display factory color gamut (ICC / Windows 11 MHC2) manager (zero EC/NVRAM contact).
 pub trait ColorGamutManager: Send + Sync {
     fn query_color_gamut(&self) -> Result<crate::color_gamut::ColorGamutState>;

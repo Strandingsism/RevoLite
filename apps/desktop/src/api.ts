@@ -7,6 +7,7 @@ import type {
   ColorGamutId,
   ColorGamutState,
   DashboardSnapshot,
+  DisplayBrightness,
   DisplayInfo,
   GpuMuxMode,
   NamedCustomProfile,
@@ -24,6 +25,7 @@ export interface RevoApi {
   activateCustomMode: (slot?: number | null) => Promise<ActionFeedback>;
   setFanBoost: (enable: boolean) => Promise<ActionFeedback>;
   resetDefaults: () => Promise<ActionFeedback>;
+  setDisplayBrightness?: (level: number) => Promise<DisplayBrightness>;
   setRefreshRate: (hz: number) => Promise<DisplayInfo>;
   setColorGamut: (gamut: ColorGamutId) => Promise<ColorGamutState>;
   setWinLock: (enable: boolean) => Promise<ActionFeedback>;
@@ -63,6 +65,8 @@ export const tauriApi: RevoApi = {
     invoke<ActionFeedback>("activate_custom_mode", { slot }),
   setFanBoost: (enable) => invoke<ActionFeedback>("set_fan_boost", { enable }),
   resetDefaults: () => invoke<ActionFeedback>("reset_defaults"),
+  setDisplayBrightness: (level) =>
+    invoke<DisplayBrightness>("set_display_brightness", { level }),
   setRefreshRate: (hz) => invoke<DisplayInfo>("set_refresh_rate", { hz }),
   setColorGamut: (gamut) =>
     invoke<ColorGamutState>("set_color_gamut", { gamut }),

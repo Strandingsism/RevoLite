@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "revolite-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "libloading 0.8.9",
@@ -2537,7 +2537,7 @@ dependencies = [
 
 [[package]]
 name = "revolite-desktop"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "revolite-core",
  "serde",

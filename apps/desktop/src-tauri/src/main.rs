@@ -30,15 +30,18 @@ mod windows_app {
     use revolite_core::autostart::{set_autostart as core_set_autostart, AutostartStatus};
     use revolite_core::color_gamut::{apply_color_gamut, ColorGamutId, ColorGamutState};
     use revolite_core::control::{
-        apply_ac_recovery, apply_fan_boost, apply_performance_mode, apply_reset, apply_usb_charge,
-        apply_win_lock, read_hardware_toggles, HardwareToggleState, PerformanceMode, TurboSubmode,
+        apply_ac_recovery, apply_ap_exist, apply_fan_boost, apply_performance_mode, apply_reset,
+        apply_usb_charge, apply_win_lock, read_hardware_toggles, HardwareToggleState,
+        PerformanceMode, TurboSubmode,
     };
     use revolite_core::custom_profile::{
         apply_custom_profile as core_apply_custom_profile, default_custom_profiles,
         detect_cpu_native_tjmax_c, sanitize_custom_profiles, NamedCustomProfile,
         CUSTOM_PROFILE_SLOT_COUNT,
     };
-    use revolite_core::display::{apply_refresh_rate, DisplayInfo};
+    use revolite_core::display::{
+        apply_display_brightness, apply_refresh_rate, DisplayBrightness, DisplayInfo,
+    };
     use revolite_core::lighting::{
         apply_all_lights_off, apply_ec_shield_logo_lighting, apply_keyboard_lighting,
         apply_lightbar_lighting, apply_logo_lighting, resolve_lighting_capabilities,
@@ -58,8 +61,8 @@ mod windows_app {
         SystemStatusReport,
     };
     use revolite_core::traits::{
-        AutostartManager, ColorGamutManager, CpuTelemetryReader, DisplayManager, EcBus,
-        HidLightingTransport, SystemIdentity,
+        AutostartManager, BrightnessManager, ColorGamutManager, CpuTelemetryReader, DisplayManager,
+        EcBus, HidLightingTransport, SystemIdentity,
     };
     use revolite_core::tray_state::{
         clamp_window_position, compute_tray_popup_position, TrayPopupState, TrayToggleAction,
@@ -67,10 +70,10 @@ mod windows_app {
     use revolite_core::win32::{
         hide_overlay_window, query_user_idle_ms, request_graceful_reboot, send_system_notification,
         show_overlay_no_activate, wait_for_desktop_shell_ready, AcpiEcBus, HardwareHotkeyEvent,
-        Win32AutostartManager, Win32ColorGamutManager, Win32CpuTelemetry, Win32DisplayManager,
-        Win32GpuTelemetry, Win32HidLightingTransport, Win32IdentityReader, Win32NvramReader,
-        Win32OemController, Win32ProcessScanner, Win32ServiceInspector, WmiHotkeyWatcher,
-        WmiMulongTransport,
+        Win32AutostartManager, Win32BrightnessManager, Win32ColorGamutManager, Win32CpuTelemetry,
+        Win32DisplayManager, Win32GpuTelemetry, Win32HidLightingTransport, Win32IdentityReader,
+        Win32NvramReader, Win32OemController, Win32ProcessScanner, Win32ServiceInspector,
+        WmiHotkeyWatcher, WmiMulongTransport,
     };
     use serde::Serialize;
     use tauri::image::Image;
@@ -124,6 +127,7 @@ mod windows_app {
         status: SystemStatusReport,
         oem: OemStatusReport,
         display: Option<DisplayInfo>,
+        brightness: Option<DisplayBrightness>,
         color_gamut: Option<ColorGamutState>,
         autostart: AutostartStatus,
         toggles: Option<HardwareToggleState>,
@@ -165,12 +169,14 @@ mod windows_app {
         ec_bus: AcpiEcBus,
         wmi: WmiMulongTransport,
         cpu: Win32CpuTelemetry,
+        brightness: Win32BrightnessManager,
         probe_cache: Mutex<Option<PlatformProbeReport>>,
         mux_boot_mode: Mutex<Option<GpuMuxMode>>,
         mux_cache: Mutex<Option<GpuMuxState>>,
         lighting_caps_cache: Mutex<Option<LightingHardwareCapabilities>>,
         color_gamut_cache: Mutex<Option<ColorGamutState>>,
         battery_dimmed_lights: AtomicBool,
+        startup_lights_applied: AtomicBool,
         idle_arbiter: Mutex<LightingIdleArbiter>,
         osd_seq: Arc<AtomicU64>,
         tray_state: Mutex<TrayPopupState>,
@@ -189,12 +195,14 @@ mod windows_app {
                 ec_bus: AcpiEcBus::open_read_write(),
                 wmi: WmiMulongTransport::new_read_write(),
                 cpu: Win32CpuTelemetry::new(),
+                brightness: Win32BrightnessManager::new(),
                 probe_cache: Mutex::new(None),
                 mux_boot_mode: Mutex::new(None),
                 mux_cache: Mutex::new(None),
                 lighting_caps_cache: Mutex::new(None),
                 color_gamut_cache: Mutex::new(None),
                 battery_dimmed_lights: AtomicBool::new(false),
+                startup_lights_applied: AtomicBool::new(false),
                 idle_arbiter: Mutex::new(LightingIdleArbiter::new()),
                 osd_seq: Arc::new(AtomicU64::new(0)),
                 tray_state: Mutex::new(TrayPopupState::default()),
@@ -283,16 +291,90 @@ mod windows_app {
             hid_ok || ec_logo_ok
         }
 
-        fn restore_all_lights_guarded(&self) -> bool {
-            let caps = self.current_lighting_caps(false);
+        fn ensure_ap_exist_guarded(&self) -> bool {
+            if let Ok(raw) = self.ec_bus.read_byte(ec::ADDR_AP_OEM_BYTE) {
+                if (raw & mask::AP_EXIST_BIT) != 0 {
+                    return true;
+                }
+            }
+            let probe = self.current_probe(false);
+            if !probe.write_admitted {
+                return false;
+            }
+            let ctrl = SafeEcController::new(
+                &self.ec_bus,
+                &self.wmi,
+                &Win32ProcessScanner,
+                &Win32ServiceInspector,
+            );
+            apply_ap_exist(&ctrl, &probe, WriteGuardPolicy::default(), false, true).is_ok()
+        }
+
+        fn release_ap_exist_guarded(&self) {
+            let probe = self.current_probe(false);
+            if !probe.write_admitted {
+                return;
+            }
+            let ctrl = SafeEcController::new(
+                &self.ec_bus,
+                &self.wmi,
+                &Win32ProcessScanner,
+                &Win32ServiceInspector,
+            );
+            let _ = apply_ap_exist(&ctrl, &probe, WriteGuardPolicy::default(), false, false);
+        }
+
+        fn apply_early_startup_hardware(&self) {
+            // EC (\\.\ACPIDriver) and USB HID controllers are ready independently of Explorer/WebView2.
+            // Assert APExist and apply saved lighting immediately so lights switch off/restore in ~0.2s
+            // instead of waiting behind desktop-shell and tray settle delays.
+            let _ = self.ensure_ap_exist_guarded();
             let lighting_prefs = self
                 .prefs
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .lighting
                 .clone();
-            let hid_ok =
+            let source = self.current_power_source();
+            if source == PowerSourceKind::Battery && lighting_prefs.dim_on_battery {
+                if self.turn_off_all_lights_guarded() {
+                    self.battery_dimmed_lights.store(true, Ordering::SeqCst);
+                    self.startup_lights_applied.store(true, Ordering::SeqCst);
+                    self.idle_arbiter
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .notify_manual_lighting_change();
+                }
+            } else if lighting_prefs.user_configured && self.restore_all_lights_guarded(true) {
+                self.startup_lights_applied.store(true, Ordering::SeqCst);
+                self.idle_arbiter
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .notify_manual_lighting_change();
+            }
+        }
+
+        fn restore_all_lights_guarded(&self, force_refresh_caps: bool) -> bool {
+            let caps = self.current_lighting_caps(force_refresh_caps);
+            let lighting_prefs = self
+                .prefs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .lighting
+                .clone();
+            let mut hid_ok =
                 restore_saved_lighting(&Win32HidLightingTransport, &caps, &lighting_prefs).is_ok();
+            if !hid_ok
+                && force_refresh_caps
+                && (caps.keyboard_rgb_supported || caps.lightbar_supported)
+            {
+                // USB HID lighting controllers can briefly NACK right after cold boot or wake.
+                thread::sleep(Duration::from_millis(300));
+                let refreshed = self.current_lighting_caps(true);
+                hid_ok =
+                    restore_saved_lighting(&Win32HidLightingTransport, &refreshed, &lighting_prefs)
+                        .is_ok();
+            }
             let ec_logo_ok = if caps.logo_backend == LogoBackendKind::EcShield {
                 let probe = self.current_probe(false);
                 let oem_ok = inspect_oem_status(&Win32ProcessScanner, &Win32ServiceInspector)
@@ -339,7 +421,7 @@ mod windows_app {
                     let _ = self.turn_off_all_lights_guarded();
                 }
                 IdleLightingAction::RestoreFromIdle => {
-                    let _ = self.restore_all_lights_guarded();
+                    let _ = self.restore_all_lights_guarded(false);
                 }
             }
         }
@@ -523,7 +605,9 @@ mod windows_app {
             let mut guard = self.probe_cache.lock().unwrap_or_else(|e| e.into_inner());
             if !force_refresh {
                 if let Some(ref cached) = *guard {
-                    return cached.clone();
+                    if cached.write_admitted {
+                        return cached.clone();
+                    }
                 }
             }
             let report = probe_platform(
@@ -648,6 +732,7 @@ mod windows_app {
             let oem = inspect_oem_status(&Win32ProcessScanner, &Win32ServiceInspector)
                 .map_err(|e| e.to_string())?;
             let display = Win32DisplayManager.query_primary_display().ok();
+            let brightness = self.brightness.query_brightness().ok();
             let color_gamut = self.current_color_gamut(false);
             let autostart = Win32AutostartManager
                 .query_autostart()
@@ -670,6 +755,7 @@ mod windows_app {
                 status,
                 oem,
                 display,
+                brightness,
                 color_gamut,
                 autostart,
                 toggles,
@@ -941,6 +1027,17 @@ mod windows_app {
                 .unwrap_or(false);
 
             let mut changed_desc = Vec::new();
+            let is_boot_or_wake = matches!(
+                trigger,
+                AutomationTrigger::StartupRestore(_) | AutomationTrigger::SystemWake(_)
+            );
+
+            // Assert APExist=1 on cold boot and sleep wake so EC delegates the physical
+            // mode key (WMI 0xB0) to RevoLite's full 5-mode cycle instead of autonomously
+            // stepping through only its 3 built-in ROM modes.
+            if is_boot_or_wake && probe.write_admitted && oem_ok {
+                let _ = self.ensure_ap_exist_guarded();
+            }
 
             if prefs.auto_power_switch && probe.write_admitted && oem_ok {
                 let visual_state = self.read_ec_visual_state();
@@ -991,71 +1088,42 @@ mod windows_app {
                 }
             }
 
-            if prefs.lighting.dim_on_battery {
-                let caps = self.current_lighting_caps(false);
+            let skip_startup_lights = matches!(trigger, AutomationTrigger::StartupRestore(_))
+                && self.startup_lights_applied.load(Ordering::SeqCst);
+            if skip_startup_lights {
+                // Early startup worker already applied saved/battery lighting cleanly.
+            } else if source == PowerSourceKind::Battery && prefs.lighting.dim_on_battery {
+                let caps = self.current_lighting_caps(is_boot_or_wake);
                 let any_light =
                     caps.keyboard_rgb_supported || caps.lightbar_supported || caps.logo_supported;
                 if any_light {
-                    match source {
-                        PowerSourceKind::Battery => {
-                            let should_dim = !self.battery_dimmed_lights.load(Ordering::SeqCst)
-                                || matches!(trigger, AutomationTrigger::SystemWake(_));
-                            if should_dim {
-                                let hid_ok =
-                                    apply_all_lights_off(&Win32HidLightingTransport, &caps).is_ok();
-                                let ec_logo_ok = if caps.logo_backend == LogoBackendKind::EcShield
-                                    && probe.write_admitted
-                                    && oem_ok
-                                {
-                                    let off_logo = ZoneLightingConfig {
-                                        effect: LightingEffect::Off,
-                                        brightness: 0,
-                                        speed: 2,
-                                        color_hex: "#000000".to_string(),
-                                    };
-                                    self.apply_logo_auto(&caps, &off_logo).is_ok()
-                                } else {
-                                    false
-                                };
-                                if hid_ok || ec_logo_ok {
-                                    self.battery_dimmed_lights.store(true, Ordering::SeqCst);
-                                    self.idle_arbiter
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .notify_manual_lighting_change();
-                                    changed_desc.push("关闭灯光".to_string());
-                                }
-                            }
-                        }
-                        PowerSourceKind::AcFull | PowerSourceKind::TypeCPd => {
-                            let was_dimmed =
-                                self.battery_dimmed_lights.swap(false, Ordering::SeqCst);
-                            let should_restore = was_dimmed
-                                || (prefs.lighting.user_configured
-                                    && matches!(trigger, AutomationTrigger::SystemWake(_)));
-                            if should_restore {
-                                let hid_ok = restore_saved_lighting(
-                                    &Win32HidLightingTransport,
-                                    &caps,
-                                    &prefs.lighting,
-                                )
-                                .is_ok();
-                                let ec_logo_ok = if caps.logo_backend == LogoBackendKind::EcShield
-                                    && probe.write_admitted
-                                    && oem_ok
-                                {
-                                    self.apply_logo_auto(&caps, &prefs.lighting.logo).is_ok()
-                                } else {
-                                    false
-                                };
-                                if hid_ok || ec_logo_ok {
-                                    self.idle_arbiter
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .notify_manual_lighting_change();
-                                    changed_desc.push("恢复灯光".to_string());
-                                }
-                            }
+                    let should_dim =
+                        !self.battery_dimmed_lights.load(Ordering::SeqCst) || is_boot_or_wake;
+                    if should_dim && self.turn_off_all_lights_guarded() {
+                        self.battery_dimmed_lights.store(true, Ordering::SeqCst);
+                        self.idle_arbiter
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .notify_manual_lighting_change();
+                        changed_desc.push("关闭灯光".to_string());
+                    }
+                }
+            } else {
+                let was_dimmed = self.battery_dimmed_lights.swap(false, Ordering::SeqCst);
+                // Re-apply persisted 3-zone lighting after cold boot or sleep wake
+                // (BIOS/ITE firmware resets RGB zones to factory-on across power cycles),
+                // as well as when reconnecting AC after battery auto-dim.
+                let should_restore =
+                    was_dimmed || (prefs.lighting.user_configured && is_boot_or_wake);
+                if should_restore {
+                    let restored = self.restore_all_lights_guarded(is_boot_or_wake);
+                    if restored {
+                        self.idle_arbiter
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .notify_manual_lighting_change();
+                        if was_dimmed {
+                            changed_desc.push("恢复灯光".to_string());
                         }
                     }
                 }
@@ -1264,6 +1332,19 @@ mod windows_app {
     }
 
     #[tauri::command]
+    async fn set_display_brightness(
+        state: State<'_, AppState>,
+        level: u8,
+    ) -> Result<DisplayBrightness, String> {
+        let backend = Arc::clone(&state.backend);
+        tauri::async_runtime::spawn_blocking(move || {
+            apply_display_brightness(&backend.brightness, level).map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[tauri::command]
     async fn set_refresh_rate(
         app: AppHandle,
         state: State<'_, AppState>,
@@ -1400,7 +1481,7 @@ mod windows_app {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .notify_manual_lighting_change();
-                let _ = backend.restore_all_lights_guarded();
+                let _ = backend.restore_all_lights_guarded(false);
             }
             Ok(updated)
         })
@@ -1744,16 +1825,25 @@ mod windows_app {
         }));
 
         let start_minimized = std::env::args().any(|a| a == "--minimized");
+        let backend = Arc::new(Backend::new());
+        let setup_backend = Arc::clone(&backend);
+
+        // Apply APExist and saved lighting immediately on a worker thread so hardware responds
+        // in ~0.2s without waiting for Explorer/WebView2 logon settle delays.
+        let early_backend = Arc::clone(&backend);
+        let _ = thread::Builder::new()
+            .name("revolite-early-hw".to_string())
+            .spawn(move || {
+                early_backend.apply_early_startup_hardware();
+            });
+
         if start_minimized {
             // Task Scheduler LogonTrigger can fire before Explorer/DWM/WebView2 finish
             // initializing at Windows logon. Wait for Shell_TrayWnd and give the desktop
             // session a brief settle window so WebView2 startup does not panic.
             let _ = wait_for_desktop_shell_ready(Duration::from_secs(30));
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(Duration::from_secs(1));
         }
-
-        let backend = Arc::new(Backend::new());
-        let setup_backend = Arc::clone(&backend);
 
         tauri::Builder::default()
             .invoke_handler(tauri::generate_handler![
@@ -1762,6 +1852,7 @@ mod windows_app {
                 activate_custom_mode,
                 set_fan_boost,
                 reset_defaults,
+                set_display_brightness,
                 set_refresh_rate,
                 set_color_gamut,
                 set_win_lock,
@@ -1849,6 +1940,7 @@ mod windows_app {
                             }
                             "quit" => {
                                 menu_backend.stop_bg.store(true, Ordering::SeqCst);
+                                menu_backend.release_ap_exist_guarded();
                                 app.exit(0);
                             }
                             _ => {
@@ -2005,6 +2097,9 @@ mod windows_app {
                                     && after_mode.is_some()
                                     && after_mode != before_mode
                                 {
+                                    // EC stepped autonomously (likely APExist was still 0 right after boot/wake).
+                                    // Re-assert APExist=1 so subsequent presses cycle all 5 modes in RevoLite.
+                                    let _ = b.ensure_ap_exist_guarded();
                                     if let Some(preset) = after_preset {
                                         let source = b.current_power_source();
                                         let mut prefs =
@@ -2094,20 +2189,17 @@ mod windows_app {
                     .name("revolite-bg-monitor".to_string())
                     .spawn(move || {
                         let mut arbiter = PowerAutomationArbiter::new();
+                        // Assert APExist=1 promptly on launch so physical mode button delegates to RevoLite.
+                        let _ = bg_backend.ensure_ap_exist_guarded();
                         // Short grace delay on launch so window/tray settle cleanly before startup restore.
-                        thread::sleep(Duration::from_secs(2));
+                        thread::sleep(Duration::from_millis(800));
                         let mut tick: u64 = 0;
                         while !bg_backend.stop_bg.load(Ordering::SeqCst) {
                             if tick.is_multiple_of(2) {
                                 let source = bg_backend.current_power_source();
-                                let auto_enabled = {
-                                    let p =
-                                        bg_backend.prefs.lock().unwrap_or_else(|e| e.into_inner());
-                                    p.auto_power_switch || p.lighting.dim_on_battery
-                                };
-                                if let Some(trigger) =
-                                    arbiter.poll(Instant::now(), source, auto_enabled)
-                                {
+                                // Always feed arbiter so StartupRestore & SystemWake assert APExist and
+                                // restore saved lighting even if AC/Battery auto-mode switching is disabled.
+                                if let Some(trigger) = arbiter.poll(Instant::now(), source, true) {
                                     bg_backend.handle_automation_trigger(&bg_app, trigger);
                                 } else {
                                     bg_backend.sync_tray_visual(&bg_app);

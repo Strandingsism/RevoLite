@@ -2,6 +2,16 @@
 
 All notable changes to **RevoLite** are documented in this file.
 
+## [0.6.1] - 2026-12-11
+
+### Added
+- **Internal Display Brightness Slider**: Added a compact `0–100%` screen brightness control directly above the Refresh Rate section via a persistent `root\WMI` COM MTA worker (`WmiMonitorBrightness` / `WmiMonitorBrightnessMethods::WmiSetBrightness`), working across both Hybrid and Discrete GPU MUX modes and staying synchronized with Windows brightness keys.
+
+### Fixed
+- **Cold-Boot Autostart Reliability**: Wait for Windows Explorer's `Shell_TrayWnd` before initializing WebView2/tray on `--minimized` Task Scheduler logon autostart, and write panic/startup errors to `%LOCALAPPDATA%\revolite\startup_error.log`.
+- **Fast Startup & Wake Lighting Restoration**: Decoupled saved 3-zone RGB lighting restoration from `dim_on_battery` and run early hardware restoration on a dedicated worker thread right at process launch (independent of WebView2/tray settle delays), restoring saved off/static/effect states within ~0.2s after boot or wake.
+- **Physical Mode Key Full 5-Mode Cycling After Boot**: Assert EC `APExist` (`0x0741` Bit 0) on startup, sleep wake, and hotkey events (clearing it cleanly on explicit app quit), and added automatic WMI stream reconnect in `WmiHotkeyWatcher` so the physical mode key reliably cycles all 5 modes (`Office -> Balance -> Silent Turbo -> Extreme Turbo -> Custom`) instead of falling back to EC's 3 ROM modes.
+
 ## [0.6.0] - 2026-12-09
 
 Initial public open-source release (renamed from internal prototype `RevoCtl` to **RevoLite**).

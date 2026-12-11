@@ -135,6 +135,10 @@ function makeSnapshot(
       current_hz: 240,
       supported_hz: [60, 75, 100, 120, 240],
     },
+    brightness: {
+      supported: true,
+      level: 72,
+    },
     color_gamut: {
       supported: true,
       display_name: "Internal Display",
@@ -236,6 +240,10 @@ function makeMockApi(snap: DashboardSnapshot): RevoApi {
       .fn()
       .mockResolvedValue({ ok: true, message: "fan boost updated" }),
     resetDefaults: vi.fn().mockResolvedValue({ ok: true, message: "reset ok" }),
+    setDisplayBrightness: vi.fn().mockImplementation(async (level: number) => ({
+      supported: true,
+      level,
+    })),
     setRefreshRate: vi.fn().mockResolvedValue({
       ...snap.display!,
       current_hz: 60,
@@ -796,6 +804,41 @@ describe("RevoLite G-Helper UI", () => {
 
     expect(await screen.findByText("RevoLite")).toBeInTheDocument();
     expect(screen.queryByTestId("gamut-row")).not.toBeInTheDocument();
+  });
+
+  it("renders screen brightness slider above refresh rate and adjusts brightness cleanly", async () => {
+    const snap = makeSnapshot();
+    const api = makeMockApi(snap);
+    render(<App api={api} pollIntervalMs={0} />);
+
+    const brightnessRow = await screen.findByTestId("brightness-row");
+    const refreshSection = screen.getByLabelText("屏幕刷新率");
+    // Brightness row appears before the Refresh Rate section in DOM order.
+    expect(
+      brightnessRow.compareDocumentPosition(refreshSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    const slider = screen.getByRole("slider", { name: "屏幕亮度" });
+    expect(slider).toHaveValue("72");
+    expect(brightnessRow).toHaveTextContent("72%");
+
+    fireEvent.change(slider, { target: { value: "45" } });
+    expect(brightnessRow).toHaveTextContent("45%");
+    await waitFor(() => {
+      expect(api.setDisplayBrightness).toHaveBeenCalledWith(45);
+    });
+  });
+
+  it("hides brightness row cleanly when display does not expose backlight control", async () => {
+    const snap = makeSnapshot({
+      brightness: { supported: false, level: 0 },
+    });
+    const api = makeMockApi(snap);
+    render(<App api={api} pollIntervalMs={0} />);
+
+    expect(await screen.findByText("RevoLite")).toBeInTheDocument();
+    expect(screen.queryByTestId("brightness-row")).not.toBeInTheDocument();
   });
 
   it("marks titlebar as deep Tauri drag region and deduplicates identical resizeWindow calls", async () => {

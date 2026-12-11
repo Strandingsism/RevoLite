@@ -5,7 +5,7 @@
   <p><strong>轻量、开源的同方 RTX 50 系 / 机械革命笔记本硬件控制中心</strong></p>
 
   <p>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v0.6.0-0284c7?style=flat-square" alt="Release v0.6.0" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v0.6.1-0284c7?style=flat-square" alt="Release v0.6.1" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-334155?style=flat-square" alt="Windows 11 x64" />
     <img src="https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%20v2%20%2B%20React-0f172a?style=flat-square" alt="Rust + Tauri v2 + React" />
@@ -28,7 +28,7 @@ RevoLite 是一款基于 Rust + Tauri v2 编写的轻量级托盘硬件控制工
 | **功耗与风扇调校** | 一键强冷散热与恢复默认；4 套独立自定义方案，支持 CPU PL1/PL2/PL4、原生 TjMax/TCC 温控上限、GPU cTGP / Dynamic Boost、5 点交互式风扇曲线（`RamFan1p5` 16 点插值 + 高温安全底线） |
 | **显卡输出模式 (MUX)** | 混合输出 / 独显直连 / 集显模式，通过 UEFI `OemMagicDoor` + `OemMagicVariable` 写入，自带写前备份与回读校验 |
 | **三区 RGB 灯控** | 逐键 RGB 键盘（`ITE 048D:600B`）、前灯带（`ITE 048D:7001`，对齐官方波浪/彩虹帧率表）、A 面徽标（EC Shield / HID），支持离电关灯与键鼠闲置自动熄灭（`GetLastInputInfo`，无全局键盘钩子） |
-| **屏幕与自动化** | 刷新率切换（60Hz / 面板原生最高）、Windows 11 出厂 ICC 色域切换（原生 / sRGB / DCI-P3 / AdobeRGB，`mscms.dll` MHC2 + WCS）、插拔电自动切换（Type-C PD 自动限档防过载） |
+| **屏幕与自动化** | 内屏亮度调节（`WmiMonitorBrightness`，混合/独显直连均可用）、刷新率切换（60Hz / 面板原生最高）、Windows 11 出厂 ICC 色域切换（原生 / sRGB / DCI-P3 / AdobeRGB，`mscms.dll` MHC2 + WCS）、插拔电自动切换（Type-C PD 自动限档防过载） |
 | **交互与低开销** | Windows 11 原生无边框托盘弹窗（支持自由拖动、深浅主题、标题栏「固定窗口」便于监控与截图）、穿透式无抢焦底部 OSD 浮窗；收起到托盘后停止遥测轮询，避免唤醒 D3Cold 独显 |
 | **安全与可逆接管** | EC 写入严格走寄存器/位掩码白名单 + 原子 RMW + 回读校验 + 失败自动回滚；检测到官方控制中心（`GCUBridge`）运行时自动锁定写入，并支持界面一键停用与原子恢复（内核驱动 `UWACPIDriver` 始终受保护） |
 
@@ -58,13 +58,13 @@ RevoLite 是一款基于 Rust + Tauri v2 编写的轻量级托盘硬件控制工
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/Strandingsism/RevoLite/releases) 页面下载 `v0.6.0`：
+前往 [GitHub Releases](https://github.com/Strandingsism/RevoLite/releases) 页面下载 `v0.6.1`：
 
-- **绿色便携包（推荐）**：`RevoLite-v0.6.0-win64-portable.zip` — 包含单文件桌面程序 `RevoLite.exe` 与 CLI 工具 `revolite-cli.exe`，解压即用，零安装残留。
-- **安装向导版（NSIS）**：`RevoLite-v0.6.0-win64-setup.exe` — 标准 Windows 安装程序，支持开始菜单快捷方式与控制面板卸载。
+- **绿色便携包（推荐）**：`RevoLite-v0.6.1-win64-portable.zip` — 包含单文件桌面程序 `RevoLite.exe` 与 CLI 工具 `revolite-cli.exe`，解压即用，零安装残留。
+- **安装向导版（NSIS）**：`RevoLite-v0.6.1-win64-setup.exe` — 标准 Windows 安装程序，支持开始菜单快捷方式与控制面板卸载。
 - **校验文件**：`SHA256SUMS.txt` — 下载后可用 PowerShell 校验：
   ```powershell
-  Get-FileHash .\RevoLite-v0.6.0-win64-portable.zip -Algorithm SHA256
+  Get-FileHash .\RevoLite-v0.6.1-win64-portable.zip -Algorithm SHA256
   ```
 
 ### 使用前注意事项
@@ -131,7 +131,7 @@ pnpm dlx @tauri-apps/cli@2 build --bundles nsis --target x86_64-pc-windows-msvc
 ./scripts/build-desktop.sh --release
 
 # 一键构建 GUI + CLI 并输出便携包与 SHA256SUMS.txt 到 dist/release/
-./scripts/package-release.sh v0.6.0
+./scripts/package-release.sh v0.6.1
 ```
 
 ## 架构概览

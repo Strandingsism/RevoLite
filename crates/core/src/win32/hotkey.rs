@@ -8,6 +8,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use windows::core::{w, BSTR, VARIANT};
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
@@ -97,6 +98,16 @@ unsafe fn connect_event_stream() -> Option<IEnumWbemClassObject> {
         .ok()
 }
 
+fn sleep_interruptible(stop: &AtomicBool, total: Duration) {
+    let mut waited = Duration::ZERO;
+    let step = Duration::from_millis(200);
+    while waited < total && !stop.load(Ordering::SeqCst) {
+        let nap = (total - waited).min(step);
+        thread::sleep(nap);
+        waited += nap;
+    }
+}
+
 fn watcher_loop<F>(stop: Arc<AtomicBool>, callback: F)
 where
     F: Fn(HardwareHotkeyEvent) + Send + 'static,
@@ -108,30 +119,38 @@ where
             return;
         }
 
-        if let Some(stream) = connect_event_stream() {
-            while !stop.load(Ordering::SeqCst) {
-                let mut objs = [None];
-                let mut returned = 0u32;
-                let _ = stream.Next(250, &mut objs, &mut returned);
-                if returned > 0 {
-                    if let Some(obj) = objs[0].take() {
-                        let mut val = VARIANT::default();
-                        if obj.Get(w!("ULong"), 0, &mut val, None, None).is_ok() {
-                            if let Ok(code) = val.to_string().trim().parse::<u32>() {
-                                let ev = match code {
-                                    WMI_EVENT_PHYSICAL_MODE_KEY => {
-                                        HardwareHotkeyEvent::PhysicalModeKey
-                                    }
-                                    WMI_EVENT_FN_COMBO => HardwareHotkeyEvent::FnCombo(code),
-                                    other => HardwareHotkeyEvent::Other(other),
-                                };
-                                callback(ev);
+        // Retry connecting if Winmgmt is still warming up at Windows logon, and reconnect
+        // automatically if the WMI notification stream drops across sleep/wake.
+        while !stop.load(Ordering::SeqCst) {
+            if let Some(stream) = connect_event_stream() {
+                while !stop.load(Ordering::SeqCst) {
+                    let mut objs = [None];
+                    let mut returned = 0u32;
+                    let next_hr = stream.Next(250, &mut objs, &mut returned);
+                    if next_hr.is_err() {
+                        break;
+                    }
+                    if returned > 0 {
+                        if let Some(obj) = objs[0].take() {
+                            let mut val = VARIANT::default();
+                            if obj.Get(w!("ULong"), 0, &mut val, None, None).is_ok() {
+                                if let Ok(code) = val.to_string().trim().parse::<u32>() {
+                                    let ev = match code {
+                                        WMI_EVENT_PHYSICAL_MODE_KEY => {
+                                            HardwareHotkeyEvent::PhysicalModeKey
+                                        }
+                                        WMI_EVENT_FN_COMBO => HardwareHotkeyEvent::FnCombo(code),
+                                        other => HardwareHotkeyEvent::Other(other),
+                                    };
+                                    callback(ev);
+                                }
                             }
                         }
                     }
                 }
+                drop(stream);
             }
-            drop(stream);
+            sleep_interruptible(&stop, Duration::from_secs(1));
         }
 
         if should_uninit {

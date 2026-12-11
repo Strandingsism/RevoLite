@@ -536,3 +536,35 @@ where
     ];
     ctrl.execute_transaction(probe, policy, dry_run, &ops, &[])
 }
+
+/// Asserts or clears `ADDR_AP_OEM_BYTE (0x0741)` Bit 0 (`APExist`) via `SafeEcController`.
+///
+/// When `APExist = 1`, TongFang EC delegates physical mode-key presses (`WMI 0xB0`)
+/// to software instead of autonomously cycling only the 3 ROM modes (Office / Balance / Turbo).
+/// Clearing `APExist = 0` on clean exit hands physical mode switching back to EC firmware.
+pub fn apply_ap_exist<E, W, P, S>(
+    ctrl: &SafeEcController<'_, E, W, P, S>,
+    probe: &PlatformProbeReport,
+    policy: WriteGuardPolicy,
+    dry_run: bool,
+    enable: bool,
+) -> Result<TransactionReport>
+where
+    E: EcBus,
+    W: WmiTransport,
+    P: ProcessScanner,
+    S: ServiceInspector,
+{
+    let val = if enable { mask::AP_EXIST_BIT } else { 0x00 };
+    let ops = vec![EcWriteOp::new(
+        ec::ADDR_AP_OEM_BYTE,
+        mask::AP_EXIST_BIT,
+        val,
+        if enable {
+            "assert APExist keep-alive (0x0741 bit 0 = 1)"
+        } else {
+            "clear APExist keep-alive (0x0741 bit 0 = 0)"
+        },
+    )];
+    ctrl.execute_transaction(probe, policy, dry_run, &ops, &[])
+}

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, RevoError, SafetyViolation};
-use crate::traits::DisplayManager;
+use crate::traits::{BrightnessManager, DisplayManager};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DisplayInfo {
@@ -13,6 +13,26 @@ pub struct DisplayInfo {
     pub current_hz: u32,
     /// Sorted, deduplicated refresh rates supported at the current resolution.
     pub supported_hz: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayBrightness {
+    pub supported: bool,
+    /// Current internal panel backlight percentage (`0..=100`).
+    pub level: u8,
+}
+
+/// Clamps and applies internal display backlight percentage (`0..=100`).
+pub fn apply_display_brightness(
+    mgr: &dyn BrightnessManager,
+    level: u8,
+) -> Result<DisplayBrightness> {
+    let clamped = level.min(100);
+    mgr.set_brightness(clamped)?;
+    Ok(DisplayBrightness {
+        supported: true,
+        level: clamped,
+    })
 }
 
 /// Validates and applies a new refresh rate on the primary display at its current resolution.
